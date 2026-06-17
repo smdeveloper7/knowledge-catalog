@@ -112,7 +112,10 @@ _LOCATION = flags.DEFINE_string(
     "location", "global", "Vertex AI location for the model."
 )
 _MODEL = flags.DEFINE_string(
-    "model", None, "Model for the agent, e.g. `gemini-2.5-pro` (required)."
+    "model",
+    None,
+    "Model for the agent, e.g. `gemini-2.5-pro` or `hosted_vllm/gemma-4`."
+    " Required unless KC_MODEL is set in the environment (.env).",
 )
 _ENTRY_GROUP = flags.DEFINE_string(
     "entry_group",
@@ -199,8 +202,9 @@ _FEEDBACK_FILES = flags.DEFINE_list(
 def _load_dotenv():
   """Best-effort load of a local `.env` (python-dotenv, if installed).
 
-  Lets non-Vertex runs keep KC_MODEL_PROVIDER / OPENAI_API_BASE / OPENAI_API_KEY
-  (and the GCP vars) in a `.env` beside the agent instead of exporting them.
+  Lets non-Vertex runs keep KC_MODEL / KC_MODEL_PROVIDER / HOSTED_VLLM_API_BASE
+  / HOSTED_VLLM_API_KEY (and the GCP vars) in a `.env` beside the agent instead
+  of exporting them.
   No-op if python-dotenv isn't installed or no `.env` is present. Existing
   environment variables win (`override=False`), so explicit exports still take
   precedence.
@@ -221,8 +225,17 @@ def main(argv):
     raise app.UsageError("Too many command-line arguments.")
   if not _PROJECT.value:
     raise app.UsageError("--project is required (your Google Cloud project).")
+  # Fall back to KC_MODEL from the environment (.env) when --model is omitted,
+  # so the serving model can live beside the backend config. The CLI flag still
+  # wins when supplied. flags.FLAGS.model is set (FlagHolder.value is read-only)
+  # so every downstream _MODEL.value read picks it up.
+  if not _MODEL.value and os.environ.get("KC_MODEL"):
+    flags.FLAGS.model = os.environ["KC_MODEL"]
   if not _MODEL.value:
-    raise app.UsageError("--model is required (e.g. --model=gemini-2.5-pro).")
+    raise app.UsageError(
+        "--model is required (e.g. --model=gemini-2.5-pro), or set KC_MODEL in"
+        " .env (e.g. KC_MODEL=hosted_vllm/gemma-4)."
+    )
 
   # Configure Vertex AI for the agent's model from the customer's flags.
   os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "True"
